@@ -16,14 +16,27 @@
   let filterOpen = $state(false)
   let syncing = $state(false); let lastSync = $state(null)
   const komgaUrl = '/komga/'
+  const processingRefreshDelays = [5000, 10000, 20000, 30000, 60000, 60000, 60000]
   let timer
+  let processingTimer
+  let processingRefreshIndex = 0
   let refreshTimers = []
   let searchSerial = 0
   let filterCount = $derived(Object.values(filters).reduce((sum, values) => sum + values.length, 0))
   let active = $derived(query.trim().length > 0 || filterCount > 0)
 
   async function loadSeries() {
-    try { allSeries = await getSeries() } catch (e) { error = String(e) }
+    try {
+      const series = await getSeries()
+      allSeries = series.filter(({ booksCount }) => booksCount > 0)
+      clearTimeout(processingTimer)
+      if (series.some(({ booksCount }) => booksCount === 0) && processingRefreshIndex < processingRefreshDelays.length) {
+        processingTimer = setTimeout(loadSeries, processingRefreshDelays[processingRefreshIndex])
+        processingRefreshIndex += 1
+      } else if (!series.some(({ booksCount }) => booksCount === 0)) {
+        processingRefreshIndex = 0
+      }
+    } catch (e) { error = String(e) }
   }
 
   $effect(() => { loadSeries() })
@@ -71,6 +84,7 @@
     error = ''
     try {
       lastSync = await syncLibraries()
+      processingRefreshIndex = 0
       refreshTimers.forEach(clearTimeout)
       refreshTimers = [3000, 10000, 30000].map((delay) => setTimeout(loadSeries, delay))
     } catch (e) {
@@ -82,6 +96,7 @@
 
   onDestroy(() => {
     clearTimeout(timer)
+    clearTimeout(processingTimer)
     refreshTimers.forEach(clearTimeout)
   })
 
@@ -104,7 +119,7 @@
         q && !selectedCount ? searchBooks(q) : Promise.resolve([]),
       ])
       if (serial !== searchSerial) return
-      resSeries = series
+      resSeries = series.filter(({ booksCount }) => booksCount > 0)
       resBooks = books
     } catch (err) {
       if (serial === searchSerial) error = String(err)

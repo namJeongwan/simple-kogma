@@ -52,6 +52,17 @@ test('uses a neutral item count for a series', async () => {
   expect(await view.findByText('3개')).toBeTruthy()
 })
 
+test('hides series that Komga has not populated yet', async () => {
+  api.getSeries.mockResolvedValue([
+    { id: 'pending', name: 'Pending Series', booksCount: 0 },
+    { id: 'ready', name: 'Ready Series', booksCount: 3 },
+  ])
+  const view = render(Home)
+
+  expect(await view.findByText('Ready Series')).toBeTruthy()
+  expect(view.queryByText('Pending Series')).toBeNull()
+})
+
 test('keeps the iOS search field at a non-zooming font size', () => {
   const source = readFileSync(resolve('src/routes/Home.svelte'), 'utf8')
 
