@@ -116,7 +116,109 @@ export async function getSeries(search = '', filters = {}) {
   })
   if (!res.ok) throw new Error('series ' + res.status)
   const data = await res.json()
-  return data.content.map((s) => ({ id: s.id, name: s.name, booksCount: s.booksCount }))
+  return data.content.map(mapSeries)
+}
+
+function mapSeries(s) {
+  return {
+    id: s.id,
+    name: s.metadata?.title?.trim() || s.name,
+    booksCount: s.booksCount ?? 0,
+    booksReadCount: s.booksReadCount ?? 0,
+    booksUnreadCount: s.booksUnreadCount ?? 0,
+    booksInProgressCount: s.booksInProgressCount ?? 0,
+  }
+}
+
+function mapBook(b) {
+  return {
+    id: b.id,
+    name: b.metadata?.title?.trim() || b.name,
+    seriesId: b.seriesId,
+    seriesTitle: b.seriesTitle ?? '',
+    pagesCount: b.media?.pagesCount ?? 0,
+    readProgress: b.readProgress ?? null,
+  }
+}
+
+async function getPage(url, label, options = {}) {
+  const res = await fetch(url, { ...options, headers: authHeaders(options.headers) })
+  if (!res.ok) throw new Error(`${label} ${res.status}`)
+  return res.json()
+}
+
+export async function getKeepReading(limit = 12) {
+  const data = await getPage(`${BASE}/books/list?size=${limit}&sort=readProgress.readDate,desc`, 'keep reading', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      condition: { allOf: [{ readStatus: { operator: 'is', value: 'IN_PROGRESS' } }] },
+    }),
+  })
+  return data.content.map(mapBook)
+}
+
+export async function getOnDeck(limit = 12) {
+  const data = await getPage(`${BASE}/books/ondeck?size=${limit}`, 'on deck')
+  return data.content.map(mapBook)
+}
+
+export async function getNewSeries(limit = 12) {
+  const data = await getPage(`${BASE}/series/new?size=${limit}`, 'new series')
+  return data.content.filter(({ booksCount }) => booksCount > 0).map(mapSeries)
+}
+
+export async function getUpdatedSeries(limit = 12) {
+  const data = await getPage(`${BASE}/series/updated?size=${limit}`, 'updated series')
+  return data.content.filter(({ booksCount }) => booksCount > 0).map(mapSeries)
+}
+
+export async function getCollections() {
+  const data = await getPage(`${BASE}/collections?unpaged=true`, 'collections')
+  return data.content.map((item) => ({
+    id: item.id,
+    name: item.name,
+    count: item.seriesIds?.length ?? 0,
+    ordered: Boolean(item.ordered),
+  }))
+}
+
+export async function getCollection(collectionId) {
+  const [collection, page] = await Promise.all([
+    getPage(`${BASE}/collections/${collectionId}`, 'collection'),
+    getPage(`${BASE}/collections/${collectionId}/series?unpaged=true`, 'collection series'),
+  ])
+  return {
+    id: collection.id,
+    name: collection.name,
+    ordered: Boolean(collection.ordered),
+    items: page.content.map(mapSeries),
+  }
+}
+
+export async function getReadLists() {
+  const data = await getPage(`${BASE}/readlists?unpaged=true`, 'read lists')
+  return data.content.map((item) => ({
+    id: item.id,
+    name: item.name,
+    summary: item.summary ?? '',
+    count: item.bookIds?.length ?? 0,
+    ordered: Boolean(item.ordered),
+  }))
+}
+
+export async function getReadList(readListId) {
+  const [readList, page] = await Promise.all([
+    getPage(`${BASE}/readlists/${readListId}`, 'read list'),
+    getPage(`${BASE}/readlists/${readListId}/books?unpaged=true`, 'read list books'),
+  ])
+  return {
+    id: readList.id,
+    name: readList.name,
+    summary: readList.summary ?? '',
+    ordered: Boolean(readList.ordered),
+    items: page.content.map(mapBook),
+  }
 }
 
 function sortedStrings(values) {
@@ -152,9 +254,7 @@ export async function searchBooks(term) {
   const res = await fetch(`${BASE}/books?search=${encodeURIComponent(term)}&size=50`, { headers: authHeaders() })
   if (!res.ok) throw new Error('search books ' + res.status)
   const data = await res.json()
-  return data.content.map((b) => ({
-    id: b.id, name: b.name, seriesTitle: b.seriesTitle ?? '', pagesCount: b.media?.pagesCount ?? 0,
-  }))
+  return data.content.map(mapBook)
 }
 
 export async function getBooks(seriesId, direction = 'asc') {
@@ -165,9 +265,7 @@ export async function getBooks(seriesId, direction = 'asc') {
   )
   if (!res.ok) throw new Error('books ' + res.status)
   const data = await res.json()
-  return data.content.map((b) => ({
-    id: b.id, name: b.name, pagesCount: b.media?.pagesCount ?? 0, readProgress: b.readProgress ?? null,
-  }))
+  return data.content.map(mapBook)
 }
 
 export async function getSeriesById(seriesId) {
@@ -228,9 +326,13 @@ export function pageUrl(bookId, number) {
 }
 
 export function thumbUrl(kind, id) {
-  return kind === 'series'
-    ? `${MEDIA_BASE}/series/${id}/thumbnail`
-    : `${MEDIA_BASE}/books/${id}/thumbnail`
+  const resource = {
+    series: 'series',
+    book: 'books',
+    collection: 'collections',
+    readlist: 'readlists',
+  }[kind] ?? 'books'
+  return `${MEDIA_BASE}/${resource}/${id}/thumbnail`
 }
 
 export async function getBook(bookId) {
@@ -250,4 +352,29 @@ export async function saveProgress(bookId, page, completed) {
     body: JSON.stringify({ page, completed }),
   })
   if (!res.ok) throw new Error('progress ' + res.status)
+}
+
+async function updateReadProgress(url, method, label, body) {
+  const res = await fetch(url, {
+    method,
+    headers: authHeaders(body ? { 'Content-Type': 'application/json' } : {}),
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  if (!res.ok) throw new Error(`${label} ${res.status}`)
+}
+
+export function markBookRead(bookId) {
+  return updateReadProgress(`${BASE}/books/${bookId}/read-progress`, 'PATCH', 'mark book read', { completed: true })
+}
+
+export function markBookUnread(bookId) {
+  return updateReadProgress(`${BASE}/books/${bookId}/read-progress`, 'DELETE', 'mark book unread')
+}
+
+export function markSeriesRead(seriesId) {
+  return updateReadProgress(`${BASE}/series/${seriesId}/read-progress`, 'POST', 'mark series read')
+}
+
+export function markSeriesUnread(seriesId) {
+  return updateReadProgress(`${BASE}/series/${seriesId}/read-progress`, 'DELETE', 'mark series unread')
 }

@@ -12,6 +12,10 @@ beforeEach(() => {
   vi.spyOn(api, 'getBooks').mockResolvedValue([{
     id: 'b1', name: 'Volume 1', pagesCount: 100, readProgress: null,
   }])
+  vi.spyOn(api, 'markBookRead').mockResolvedValue()
+  vi.spyOn(api, 'markBookUnread').mockResolvedValue()
+  vi.spyOn(api, 'markSeriesRead').mockResolvedValue()
+  vi.spyOn(api, 'markSeriesUnread').mockResolvedValue()
 })
 
 test('shows the Komga series name and translated progress', async () => {
@@ -68,4 +72,18 @@ test('shows available series metadata and hides missing fields', async () => {
   expect(view.getByText('Genre A')).toBeTruthy()
   expect(view.getByRole('link', { name: 'Example' }).getAttribute('href')).toBe('https://example.com/series')
   expect(view.queryByText('Tags')).toBeNull()
+})
+
+test('can mark a book and the whole series as read or unread', async () => {
+  const view = render(Series, { props: { params: { id: 's1' } } })
+
+  await fireEvent.click(await view.findByRole('button', { name: 'Mark as read' }))
+  expect(api.markBookRead).toHaveBeenCalledWith('b1')
+  await waitFor(() => expect(view.getByRole('button', { name: 'Mark as unread' })).toBeTruthy())
+
+  await fireEvent.click(view.getByRole('button', { name: 'Mark all read' }))
+  expect(api.markSeriesRead).toHaveBeenCalledWith('s1')
+
+  await fireEvent.click(view.getByRole('button', { name: 'Mark all unread' }))
+  expect(api.markSeriesUnread).toHaveBeenCalledWith('s1')
 })

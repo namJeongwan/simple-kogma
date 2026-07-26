@@ -13,6 +13,10 @@ beforeEach(() => {
   vi.spyOn(api, 'getSeries').mockResolvedValue([])
   vi.spyOn(api, 'getFilterOptions').mockResolvedValue({ libraries: [], genres: [], tags: [] })
   vi.spyOn(api, 'searchBooks').mockResolvedValue([])
+  vi.spyOn(api, 'getKeepReading').mockResolvedValue([])
+  vi.spyOn(api, 'getOnDeck').mockResolvedValue([])
+  vi.spyOn(api, 'getNewSeries').mockResolvedValue([])
+  vi.spyOn(api, 'getUpdatedSeries').mockResolvedValue([])
   vi.spyOn(api, 'getMe').mockResolvedValue({ roles: ['ADMIN'] })
   vi.spyOn(api, 'getLastSync').mockResolvedValue('2026-07-23T04:00:00.000Z')
   vi.spyOn(api, 'syncLibraries').mockResolvedValue('2026-07-23T05:00:00.000Z')
@@ -50,6 +54,26 @@ test('uses a neutral item count for a series', async () => {
   api.getSeries.mockResolvedValue([{ id: 's1', name: 'Mock Series', booksCount: 3 }])
   const view = render(Home)
   expect(await view.findByText('3개')).toBeTruthy()
+})
+
+test('shows Komga convenience shelves and library shortcuts', async () => {
+  api.getKeepReading.mockResolvedValue([{
+    id: 'b1', name: 'Mock Chapter', seriesTitle: 'Mock Series', pagesCount: 20,
+    readProgress: { page: 4, completed: false },
+  }])
+  api.getOnDeck.mockResolvedValue([{ id: 'b2', name: 'Next Chapter', seriesTitle: 'Mock Series' }])
+  api.getNewSeries.mockResolvedValue([{ id: 's1', name: 'New Mock Series', booksCount: 3 }])
+  api.getUpdatedSeries.mockResolvedValue([{ id: 's2', name: 'Updated Mock Series', booksCount: 2 }])
+
+  const view = render(Home)
+
+  expect(await view.findByText('이어보기')).toBeTruthy()
+  expect(view.getByText('Mock Chapter')).toBeTruthy()
+  expect(view.getByText('Next Chapter')).toBeTruthy()
+  expect(view.getByText('New Mock Series')).toBeTruthy()
+  expect(view.getByText('Updated Mock Series')).toBeTruthy()
+  expect(view.getByRole('link', { name: /컬렉션/ }).getAttribute('href')).toBe('#/collections')
+  expect(view.getByRole('link', { name: /읽기 목록/ }).getAttribute('href')).toBe('#/readlists')
 })
 
 test('hides series that Komga has not populated yet', async () => {

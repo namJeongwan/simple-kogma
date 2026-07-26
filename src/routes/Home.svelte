@@ -1,12 +1,14 @@
 <script>
   import { onDestroy } from 'svelte'
-  import { Languages, LogOut, RefreshCw, Settings, SlidersHorizontal } from 'lucide-svelte'
+  import { BookOpen, Languages, Layers3, LogOut, RefreshCw, Settings, SlidersHorizontal } from 'lucide-svelte'
   import {
-    getSeries, getFilterOptions, searchBooks, getMe, getLastSync, logout, syncLibraries, saveLocalePreference, thumbUrl,
+    getSeries, getFilterOptions, getKeepReading, getNewSeries, getOnDeck, getUpdatedSeries,
+    searchBooks, getMe, getLastSync, logout, syncLibraries, saveLocalePreference, thumbUrl,
   } from '../lib/api.js'
   import { _, applyLocale, locale, saveKomgaStoredLocale } from '../lib/i18n.js'
   import Cover from '../components/Cover.svelte'
   import FilterSheet from '../components/FilterSheet.svelte'
+  import MediaShelf from '../components/MediaShelf.svelte'
 
   const blankFilters = () => ({ libraryIds: [], genres: [], tags: [], statuses: [], readStatuses: [] })
   let allSeries = $state([]); let error = $state(''); let isAdmin = $state(false)
@@ -14,6 +16,8 @@
   let filters = $state(blankFilters())
   let filterOptions = $state({ libraries: [], genres: [], tags: [] })
   let filterOpen = $state(false)
+  let keepReading = $state([]); let onDeck = $state([])
+  let newSeries = $state([]); let updatedSeries = $state([])
   let syncing = $state(false); let lastSync = $state(null)
   const komgaUrl = '/komga/'
   const processingRefreshDelays = [5000, 10000, 20000, 30000, 60000, 60000, 60000]
@@ -40,6 +44,16 @@
   }
 
   $effect(() => { loadSeries() })
+  $effect(() => {
+    Promise.allSettled([
+      getKeepReading(), getOnDeck(), getNewSeries(), getUpdatedSeries(),
+    ]).then(([keep, deck, added, updated]) => {
+      if (keep.status === 'fulfilled') keepReading = keep.value
+      if (deck.status === 'fulfilled') onDeck = deck.value
+      if (added.status === 'fulfilled') newSeries = added.value
+      if (updated.status === 'fulfilled') updatedSeries = updated.value
+    })
+  })
   $effect(() => {
     getFilterOptions().then((options) => (filterOptions = options)).catch(() => {})
   })
@@ -186,6 +200,13 @@
   </button>
 </div>
 
+{#if !active}
+  <nav class="library-nav" aria-label={$_('library.title')}>
+    <a href="#/collections"><Layers3 size={18} /><span>{$_('library.collections')}</span></a>
+    <a href="#/readlists"><BookOpen size={18} /><span>{$_('library.readLists')}</span></a>
+  </nav>
+{/if}
+
 {#if error}<p class="err">{$_('home.loadFailed', { values: { error } })}</p>{/if}
 
 {#if active}
@@ -216,6 +237,11 @@
     <p class="hint">{$_('home.noResults')}</p>
   {/if}
 {:else}
+  <MediaShelf title={$_('home.keepReading')} items={keepReading} kind="book" />
+  <MediaShelf title={$_('home.onDeck')} items={onDeck} kind="book" />
+  <MediaShelf title={$_('home.recentlyAdded')} items={newSeries} />
+  <MediaShelf title={$_('home.recentlyUpdated')} items={updatedSeries} />
+  <h2 class="all-title">{$_('home.allSeries')}</h2>
   <div class="grid">
     {#each allSeries as s (s.id)}
       <a class="card" href={`#/series/${s.id}`}>
@@ -269,6 +295,18 @@
   .filter-count {
     position: absolute; top: -6px; right: -6px; display: grid; min-width: 20px; height: 20px; padding: 0 5px; place-items: center;
     border: 2px solid var(--bg); border-radius: 999px; background: var(--accent); color: #04140a; font-size: 10px; font-weight: 800;
+  }
+  .library-nav {
+    display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px;
+    padding:0 max(16px, env(safe-area-inset-right, 0px)) 20px max(16px, env(safe-area-inset-left, 0px));
+  }
+  .library-nav a {
+    display:flex; min-width:0; min-height:44px; align-items:center; justify-content:center; gap:8px;
+    border:1px solid #292932; border-radius:12px; background:#17171c; font-size:13px; font-weight:600;
+  }
+  .all-title {
+    margin:0 0 10px; padding:0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
+    font-size:16px;
   }
   .sec { font-size: 14px; color: var(--muted); margin: 4px 16px 8px; }
   .hint { color: var(--muted); padding: 8px 16px; }
