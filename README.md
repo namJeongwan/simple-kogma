@@ -15,7 +15,7 @@ Off-the-shelf reader UIs felt clunky and needed too much library-setup fiddling.
   - Reading modes: **vertical scroll**, **paged**, **half-page**, **half-page vertical scroll**
   - Direction: **left → right** or **right → left** (manga)
   - **Auto-splits two-page spreads** (detected by page aspect ratio); single pages stay whole
-  - Swipe or edge-tap to turn pages
+  - Swipe, edge-tap, or use direction-aware arrow keys to turn pages
 - **Installable PWA** — add to home screen on web and iOS
 - **Korean and English UI** — follows Komga's same-origin WebUI locale, then
   syncs the selected language per user through Komga client settings
@@ -75,7 +75,7 @@ docker build \
 The default deployment uses these images:
 
 ```text
-jdk1107/simple-komga:1.0.18 # UI + Caddy
+jdk1107/simple-komga:1.0.19 # UI + Caddy
 gotson/komga:latest          # official Komga backend
 ```
 

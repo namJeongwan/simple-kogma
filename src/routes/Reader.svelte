@@ -1,5 +1,5 @@
 <script>
-  import { onDestroy, tick } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
   import { fly } from 'svelte/transition'
   import { replace } from 'svelte-spa-router'
   import { ArrowLeft, Settings, ChevronLeft, ChevronRight, List } from 'lucide-svelte'
@@ -139,6 +139,36 @@
     persist(views[idx].page)
   }
 
+  async function goScroll(delta) {
+    const ni = idx + delta
+    if (ni < 0 || ni >= views.length) return
+    idx = ni
+    persist(views[idx].page)
+    await tick()
+    scrollNode?.querySelector(`[data-view="${idx}"]`)?.scrollIntoView({ block: 'start' })
+  }
+
+  function hasInteractiveFocus(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return true
+    const target = event.target
+    return target instanceof Element
+      && Boolean(target.closest('input, textarea, select, button, a, [contenteditable="true"], [role="button"]'))
+  }
+
+  function onKeydown(event) {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || hasInteractiveFocus(event)) return
+    event.preventDefault()
+    const physicalDirection = event.key === 'ArrowRight' ? 1 : -1
+    const delta = dir === 'rtl' ? -physicalDirection : physicalDirection
+    if (isScroll) goScroll(delta)
+    else go(delta)
+  }
+
+  onMount(() => {
+    window.addEventListener('keydown', onKeydown)
+    return () => window.removeEventListener('keydown', onKeydown)
+  })
+
   let sx = 0, sy = 0
   function pdown(e) { sx = e.clientX; sy = e.clientY }
   function pup(e) {
@@ -152,13 +182,22 @@
     }
   }
 
-  function trackScroll(node, page) {
+  function trackScroll(node, position) {
+    let currentPosition = position
     const ob = new IntersectionObserver(
-      (es) => es.forEach((e) => { if (!restoring && e.isIntersecting) persist(page) }),
+      (es) => es.forEach((e) => {
+        if (!restoring && e.isIntersecting) {
+          idx = currentPosition.index
+          persist(currentPosition.page)
+        }
+      }),
       { threshold: 0.5 },
     )
     ob.observe(node)
-    return { destroy() { ob.disconnect() } }
+    return {
+      update(next) { currentPosition = next },
+      destroy() { ob.disconnect() },
+    }
   }
 
   // Explicit one-at-a-time queue. The current page wins, followed by the pages
@@ -316,13 +355,13 @@
       onclick={toggleChrome}
       bind:this={scrollNode}
     >
-      {#each views as v (v.page + (v.half ?? ''))}
+      {#each views as v, viewIndex (v.page + (v.half ?? ''))}
         {#if v.half}
-          <div data-page={v.page} class="half {v.half === 'L' ? 'left' : 'right'}" style={v.w && v.h ? `aspect-ratio:${v.w}/${v.h}` : ''}>
-            <img use:priorityLoad={{ url: pageUrl(loadedBookId, v.page), priority: pageLoadPriority(v.page, current, pagesCount) }} decoding="async" use:trackScroll={v.page} alt={`p${v.page}`} />
+          <div data-page={v.page} data-view={viewIndex} class="half {v.half === 'L' ? 'left' : 'right'}" style={v.w && v.h ? `aspect-ratio:${v.w}/${v.h}` : ''}>
+            <img use:priorityLoad={{ url: pageUrl(loadedBookId, v.page), priority: pageLoadPriority(v.page, current, pagesCount) }} decoding="async" use:trackScroll={{ page: v.page, index: viewIndex }} alt={`p${v.page}`} />
           </div>
         {:else}
-          <img data-page={v.page} use:priorityLoad={{ url: pageUrl(loadedBookId, v.page), priority: pageLoadPriority(v.page, current, pagesCount) }} decoding="async" use:trackScroll={v.page} alt={`p${v.page}`} style={v.w && v.h ? `aspect-ratio:${v.w}/${v.h}` : ''} />
+          <img data-page={v.page} data-view={viewIndex} use:priorityLoad={{ url: pageUrl(loadedBookId, v.page), priority: pageLoadPriority(v.page, current, pagesCount) }} decoding="async" use:trackScroll={{ page: v.page, index: viewIndex }} alt={`p${v.page}`} style={v.w && v.h ? `aspect-ratio:${v.w}/${v.h}` : ''} />
         {/if}
       {/each}
     </div>

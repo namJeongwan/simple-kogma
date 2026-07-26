@@ -92,6 +92,73 @@ test('replaces reader history when moving to the next book', async () => {
   expect(router.push).not.toHaveBeenCalled()
 })
 
+test('turns paged views with left and right arrow keys', async () => {
+  localStorage.setItem('reader-mode', 'paged')
+  vi.spyOn(api, 'getBook').mockResolvedValue({
+    id: 'b17', name: '17화', seriesId: 'series', pagesCount: 5,
+    readProgress: { page: 1, completed: false },
+  })
+
+  const view = render(Reader, { props: { params: { id: 'b17' } } })
+  await waitFor(() => expect(view.container.querySelector('.slide img')?.getAttribute('alt')).toBe('p1'))
+
+  await fireEvent.keyDown(window, { key: 'ArrowRight' })
+  await waitFor(() => expect(view.container.querySelector('.slide img')?.getAttribute('alt')).toBe('p2'))
+
+  await fireEvent.keyDown(window, { key: 'ArrowLeft' })
+  await waitFor(() => expect(view.container.querySelector('.slide img')?.getAttribute('alt')).toBe('p1'))
+})
+
+test('reverses arrow-key page turns for right-to-left reading', async () => {
+  localStorage.setItem('reader-mode', 'paged')
+  localStorage.setItem('reader-dir', 'rtl')
+  vi.spyOn(api, 'getBook').mockResolvedValue({
+    id: 'b17', name: '17화', seriesId: 'series', pagesCount: 5,
+    readProgress: { page: 1, completed: false },
+  })
+
+  const view = render(Reader, { props: { params: { id: 'b17' } } })
+  await waitFor(() => expect(view.container.querySelector('.slide img')?.getAttribute('alt')).toBe('p1'))
+
+  await fireEvent.keyDown(window, { key: 'ArrowLeft' })
+  await waitFor(() => expect(view.container.querySelector('.slide img')?.getAttribute('alt')).toBe('p2'))
+})
+
+test('moves scroll mode to the adjacent visible page with arrow keys', async () => {
+  vi.spyOn(api, 'getBook').mockResolvedValue({
+    id: 'b17', name: '17화', seriesId: 'series', pagesCount: 5,
+    readProgress: { page: 1, completed: false },
+  })
+
+  const view = render(Reader, { props: { params: { id: 'b17' } } })
+  await waitFor(() => expect(view.container.querySelector('[data-view="1"]')).not.toBeNull())
+  Element.prototype.scrollIntoView.mockClear()
+
+  await fireEvent.keyDown(window, { key: 'ArrowRight' })
+
+  await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled())
+  expect(Element.prototype.scrollIntoView.mock.contexts.at(-1).dataset.view).toBe('1')
+})
+
+test('does not capture arrow keys from interactive controls', async () => {
+  localStorage.setItem('reader-mode', 'paged')
+  vi.spyOn(api, 'getBook').mockResolvedValue({
+    id: 'b17', name: '17화', seriesId: 'series', pagesCount: 5,
+    readProgress: { page: 1, completed: false },
+  })
+
+  const view = render(Reader, { props: { params: { id: 'b17' } } })
+  await waitFor(() => expect(view.container.querySelector('.slide img')?.getAttribute('alt')).toBe('p1'))
+  const settingsButton = document.createElement('button')
+  settingsButton.textContent = 'Mock control'
+  view.container.append(settingsButton)
+
+  settingsButton.focus()
+  await fireEvent.keyDown(settingsButton, { key: 'ArrowRight' })
+
+  expect(view.container.querySelector('.slide img')?.getAttribute('alt')).toBe('p1')
+})
+
 test('restores the preferred scroll width', async () => {
   localStorage.setItem('reader-width', '600')
   vi.spyOn(api, 'getBook').mockResolvedValue({
