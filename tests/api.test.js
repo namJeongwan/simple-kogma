@@ -3,6 +3,8 @@ import { getAuthHeader, setCredentials } from '../src/lib/auth.js'
 import {
   login, getSeries, getBooks, getSeriesById, pageUrl, thumbUrl, saveProgress, getBook, searchBooks,
   buildSeriesSearch, getFilterOptions, getLastSync, getLocalePreference, logout, saveLocalePreference, syncLibraries,
+  getKeepReading, getOnDeck, getNewSeries, getUpdatedSeries, getCollections, getCollection,
+  getReadLists, getReadList, markBookRead, markBookUnread, markSeriesRead, markSeriesUnread,
 } from '../src/lib/api.js'
 
 beforeEach(() => { localStorage.clear(); setCredentials('u', 'p') })
@@ -37,7 +39,10 @@ test('getSeries maps content array', async () => {
     ok: true, json: async () => ({ content: [{ id: 's1', name: 'Mock Series', booksCount: 3 }] }),
   })
   const s = await getSeries()
-  expect(s).toEqual([{ id: 's1', name: 'Mock Series', booksCount: 3 }])
+  expect(s).toEqual([{
+    id: 's1', name: 'Mock Series', booksCount: 3,
+    booksReadCount: 0, booksUnreadCount: 0, booksInProgressCount: 0,
+  }])
 })
 
 test('getBooks maps pagesCount and readProgress', async () => {
@@ -47,7 +52,10 @@ test('getBooks maps pagesCount and readProgress', async () => {
     ] }),
   })
   const b = await getBooks('s1')
-  expect(b).toEqual([{ id: 'b1', name: 'Mock Book 01', pagesCount: 20, readProgress: { page: 5, completed: false } }])
+  expect(b).toEqual([{
+    id: 'b1', name: 'Mock Book 01', seriesId: undefined, seriesTitle: '',
+    pagesCount: 20, readProgress: { page: 5, completed: false },
+  }])
   expect(global.fetch.mock.calls[0][0]).toBe('/api/v1/series/s1/books?size=500&sort=metadata.numberSort,asc')
 })
 
@@ -233,7 +241,102 @@ test('searchBooks maps id, name, seriesTitle, pagesCount', async () => {
   })
   const r = await searchBooks('Mock Series')
   expect(global.fetch.mock.calls[0][0]).toBe('/api/v1/books?search=' + encodeURIComponent('Mock Series') + '&size=50')
-  expect(r).toEqual([{ id: 'b1', name: 'Mock Book 01', seriesTitle: 'Mock Series', pagesCount: 20 }])
+  expect(r).toEqual([{
+    id: 'b1', name: 'Mock Book 01', seriesId: undefined, seriesTitle: 'Mock Series',
+    pagesCount: 20, readProgress: null,
+  }])
+})
+
+test('loads Komga home recommendations with the supported endpoints', async () => {
+  global.fetch = vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ content: [{ id: 'b1', name: 'Reading' }] }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ content: [{ id: 'b2', name: 'Next' }] }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ content: [{ id: 's1', name: 'New', booksCount: 1 }] }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ content: [{ id: 's2', name: 'Updated', booksCount: 2 }] }) })
+
+  await getKeepReading()
+  await getOnDeck()
+  await getNewSeries()
+  await getUpdatedSeries()
+
+  expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/books/list?size=12&sort=readProgress.readDate,desc',
+    '/api/v1/books/ondeck?size=12',
+    '/api/v1/series/new?size=12',
+    '/api/v1/series/updated?size=12',
+  ])
+  expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({
+    condition: { allOf: [{ readStatus: { operator: 'is', value: 'IN_PROGRESS' } }] },
+  })
+})
+
+test('loads collections and preserves Komga collection order', async () => {
+  global.fetch = vi.fn()
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ content: [{ id: 'c1', name: 'Collection A', seriesIds: ['s2', 's1'], ordered: true }] }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ id: 'c1', name: 'Collection A', ordered: true }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ content: [
+        { id: 's2', name: 'Series B', booksCount: 2 },
+        { id: 's1', name: 'Series A', booksCount: 1 },
+      ] }),
+    })
+
+  await expect(getCollections()).resolves.toEqual([
+    { id: 'c1', name: 'Collection A', count: 2, ordered: true },
+  ])
+  const collection = await getCollection('c1')
+  expect(collection.items.map(({ id }) => id)).toEqual(['s2', 's1'])
+  expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/collections?unpaged=true',
+    '/api/v1/collections/c1',
+    '/api/v1/collections/c1/series?unpaged=true',
+  ])
+})
+
+test('loads read lists and their ordered books', async () => {
+  global.fetch = vi.fn()
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ content: [{ id: 'r1', name: 'Reading Plan', summary: 'Mock summary', bookIds: ['b2', 'b1'], ordered: true }] }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ id: 'r1', name: 'Reading Plan', summary: 'Mock summary', ordered: true }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ content: [{ id: 'b2', name: 'Book B' }, { id: 'b1', name: 'Book A' }] }),
+    })
+
+  await expect(getReadLists()).resolves.toEqual([{
+    id: 'r1', name: 'Reading Plan', summary: 'Mock summary', count: 2, ordered: true,
+  }])
+  const readList = await getReadList('r1')
+  expect(readList.items.map(({ id }) => id)).toEqual(['b2', 'b1'])
+})
+
+test('marks books and series read or unread', async () => {
+  global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 204 })
+
+  await markBookRead('b1')
+  await markBookUnread('b1')
+  await markSeriesRead('s1')
+  await markSeriesUnread('s1')
+
+  expect(global.fetch.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
+    ['/api/v1/books/b1/read-progress', 'PATCH'],
+    ['/api/v1/books/b1/read-progress', 'DELETE'],
+    ['/api/v1/series/s1/read-progress', 'POST'],
+    ['/api/v1/series/s1/read-progress', 'DELETE'],
+  ])
+  expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ completed: true })
 })
 
 test('getLastSync reads the shared simple-komga timestamp', async () => {

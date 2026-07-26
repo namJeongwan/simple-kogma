@@ -1,5 +1,8 @@
 <script>
-  import { getBooks, getSeriesById, thumbUrl } from '../lib/api.js'
+  import { Check, CheckCheck, RotateCcw } from 'lucide-svelte'
+  import {
+    getBooks, getSeriesById, markBookRead, markBookUnread, markSeriesRead, markSeriesUnread, thumbUrl,
+  } from '../lib/api.js'
   import { percentRead, resumeLabelKey } from '../lib/progress.js'
   import { _, locale } from '../lib/i18n.js'
   import Cover from '../components/Cover.svelte'
@@ -7,6 +10,8 @@
   let books = $state([]); let series = $state(null); let error = $state('')
   let order = $state('desc')
   let booksRequest = 0
+  let markingSeries = $state(false)
+  let markingBooks = $state(new Set())
 
   function normalizedSeries(value) {
     return {
@@ -57,6 +62,46 @@
     if (!language) return ''
     try { return new Intl.DisplayNames([activeLocale], { type: 'language' }).of(language) || language }
     catch { return language }
+  }
+
+  async function setSeriesRead(read) {
+    if (markingSeries) return
+    markingSeries = true
+    error = ''
+    try {
+      await (read ? markSeriesRead(params.id) : markSeriesUnread(params.id))
+      books = books.map((book) => ({
+        ...book,
+        readProgress: read ? { page: book.pagesCount - 1, completed: true } : null,
+      }))
+      series = {
+        ...series,
+        booksReadCount: read ? series.booksCount : 0,
+        booksUnreadCount: read ? 0 : series.booksCount,
+        booksInProgressCount: 0,
+      }
+    } catch (e) {
+      error = String(e)
+    } finally {
+      markingSeries = false
+    }
+  }
+
+  async function toggleBookRead(book) {
+    if (markingBooks.has(book.id)) return
+    markingBooks = new Set([...markingBooks, book.id])
+    error = ''
+    const read = !book.readProgress?.completed
+    try {
+      await (read ? markBookRead(book.id) : markBookUnread(book.id))
+      books = books.map((item) => item.id === book.id
+        ? { ...item, readProgress: read ? { page: item.pagesCount - 1, completed: true } : null }
+        : item)
+    } catch (e) {
+      error = String(e)
+    } finally {
+      markingBooks = new Set([...markingBooks].filter((id) => id !== book.id))
+    }
   }
 </script>
 
@@ -130,6 +175,16 @@
     </section>
   {/if}
 {/if}
+{#if series}
+  <div class="progress-actions">
+    <button type="button" onclick={() => setSeriesRead(true)} disabled={markingSeries}>
+      <CheckCheck size={16} />{$_('series.markAllRead')}
+    </button>
+    <button type="button" onclick={() => setSeriesRead(false)} disabled={markingSeries}>
+      <RotateCcw size={15} />{$_('series.markAllUnread')}
+    </button>
+  </div>
+{/if}
 <div class="content-heading">
   <h2>{$_('series.content', { values: { count: books.length } })}</h2>
   <div class="order-switch" role="group" aria-label={$_('series.orderLabel')}>
@@ -158,6 +213,15 @@
           <div class="bar"><i style={`width:${percentRead(b.readProgress, b.pagesCount)}%`}></i></div>
         </div>
       </a>
+      <button
+        class="read-toggle"
+        class:done={b.readProgress?.completed}
+        type="button"
+        disabled={markingBooks.has(b.id)}
+        aria-label={b.readProgress?.completed ? $_('series.markUnread') : $_('series.markRead')}
+        title={b.readProgress?.completed ? $_('series.markUnread') : $_('series.markRead')}
+        onclick={() => toggleBookRead(b)}
+      ><Check size={18} /></button>
     </li>
   {/each}
 </ul>
@@ -184,6 +248,15 @@
     padding:4px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
   }
   .content-heading h2 { margin:0; }
+  .progress-actions {
+    display:flex; flex-wrap:wrap; gap:8px;
+    padding:0 max(16px, env(safe-area-inset-right, 0px)) 18px max(16px, env(safe-area-inset-left, 0px));
+  }
+  .progress-actions button {
+    display:flex; min-height:38px; align-items:center; gap:6px; padding:7px 11px;
+    border:1px solid #2b2b33; border-radius:10px; background:#17171c; color:var(--fg); font:inherit; font-size:12px;
+  }
+  .progress-actions button:disabled { opacity:.5; }
   .order-switch {
     display:flex; flex:0 0 auto; padding:3px; border:1px solid #2b2b33; border-radius:10px; background:#17171c;
   }
@@ -193,7 +266,14 @@
   }
   .order-switch button.active { background:#303038; color:var(--fg); box-shadow:0 1px 3px rgba(0,0,0,.24); }
   .list { width:100%; min-width:0; max-width:100%; list-style:none; margin:0; padding:0 max(8px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); }
-  .row { display:flex; width:100%; min-width:0; max-width:100%; gap:12px; padding:10px 8px; align-items:center; }
+  .list li { display:flex; width:100%; min-width:0; align-items:center; }
+  .row { display:flex; width:calc(100% - 48px); min-width:0; max-width:100%; flex:1; gap:12px; padding:10px 8px; align-items:center; }
+  .read-toggle {
+    display:grid; width:40px; height:40px; flex:0 0 40px; place-items:center; border:1px solid #2b2b33;
+    border-radius:12px; background:#17171c; color:var(--muted);
+  }
+  .read-toggle.done { border-color:color-mix(in srgb, var(--accent) 45%, #2b2b33); color:var(--accent); }
+  .read-toggle:disabled { opacity:.45; }
   .thumb { width:52px; flex:0 0 52px; }
   .info { display:flex; min-width:0; flex:1; flex-direction:column; gap:4px; }
   .info .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

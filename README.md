@@ -8,6 +8,9 @@ Off-the-shelf reader UIs felt clunky and needed too much library-setup fiddling.
 
 - **Log in with your Komga account** — users are managed in Komga itself, no separate sign-up
 - **Library grid + search** across series and volumes
+- **Reader dashboard** — keep reading, up next, recently added, and recently updated
+- **Collections + read lists** in the order configured by Komga
+- **Read / unread controls** for individual books or a whole series
 - **Series metadata** — cover, synopsis, creators, publisher, status, language,
   age rating, genres, tags, alternate titles, and links imported by Komga
 - **Resume** where you left off (synced through Komga read-progress)
@@ -75,7 +78,7 @@ docker build \
 The default deployment uses these images:
 
 ```text
-jdk1107/simple-komga:1.0.19 # UI + Caddy
+jdk1107/simple-komga:1.0.20 # UI + Caddy
 gotson/komga:latest          # official Komga backend
 ```
 

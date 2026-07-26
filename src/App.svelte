@@ -7,8 +7,20 @@
   import Home from './routes/Home.svelte'
   import Series from './routes/Series.svelte'
   import Reader from './routes/Reader.svelte'
+  import Collections from './routes/Collections.svelte'
+  import Collection from './routes/Collection.svelte'
+  import ReadLists from './routes/ReadLists.svelte'
+  import ReadList from './routes/ReadList.svelte'
 
-  const routes = { '/': Home, '/series/:id': Series, '/book/:id': Reader }
+  const routes = {
+    '/': Home,
+    '/series/:id': Series,
+    '/book/:id': Reader,
+    '/collections': Collections,
+    '/collections/:id': Collection,
+    '/readlists': ReadLists,
+    '/readlists/:id': ReadList,
+  }
   // Gate the whole app: until authenticated we render ONLY our Login screen,
   // so no protected route can fire an unauthenticated API call (which would
   // otherwise trigger the browser's native Basic-auth popup).
